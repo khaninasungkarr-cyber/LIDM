@@ -2,6 +2,8 @@ const fs = require("fs");
 const { transcribeAudio } = require("../services/sttService");
 
 exports.transcribe = async (req, res) => {
+  const filePath = req.file?.path;
+
   try {
     if (!req.file) {
       return res.status(400).json({
@@ -10,9 +12,7 @@ exports.transcribe = async (req, res) => {
       });
     }
 
-    const transcript = await transcribeAudio(req.file.path, req.file.mimetype);
-
-    fs.unlinkSync(req.file.path);
+    const transcript = await transcribeAudio(filePath, req.file.mimetype);
 
     return res.json({
       success: true,
@@ -25,5 +25,9 @@ exports.transcribe = async (req, res) => {
       success: false,
       message: err.message,
     });
+  } finally {
+    if (filePath && fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
   }
 };

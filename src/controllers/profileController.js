@@ -1,12 +1,9 @@
-const supabase = require("../config/supabase");
-
 exports.getProfile = async (req, res) => {
   try {
-    const { userId } = req.params;
+    const userId = req.user.id;
     const { name, email } = req.query;
 
-    // Hitung jumlah materi
-    const { count: workspaceCount, error: workspaceError } = await supabase
+    const { count: workspaceCount, error: workspaceError } = await req.supabase
       .from("Workspace")
       .select("*", {
         count: "exact",
@@ -16,8 +13,7 @@ exports.getProfile = async (req, res) => {
 
     if (workspaceError) throw workspaceError;
 
-    // Ambil seluruh score
-    const { data: historyData, error: historyError } = await supabase
+    const { data: historyData, error: historyError } = await req.supabase
       .from("study_history")
       .select("percentage")
       .eq("user_id", userId);
@@ -25,7 +21,8 @@ exports.getProfile = async (req, res) => {
     if (historyError) throw historyError;
 
     const learningPoint =
-      historyData?.reduce((total, item) => total + item.percentage, 0) || 0;
+      historyData?.reduce((total, item) => total + (item.percentage || 0), 0) ||
+      0;
 
     return res.status(200).json({
       success: true,
@@ -37,7 +34,7 @@ exports.getProfile = async (req, res) => {
       },
     });
   } catch (err) {
-    console.error(err);
+    console.error("Get Profile Error:", err);
 
     return res.status(500).json({
       success: false,

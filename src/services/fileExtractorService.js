@@ -124,25 +124,35 @@ exports.extractFile = async (file) => {
       case ".jpeg": {
         const processedImage = file.path + "_processed.png";
 
-        await sharp(file.path)
-          .grayscale()
-          .normalize()
-          .sharpen()
-          .png()
-          .toFile(processedImage);
+        try {
+          await sharp(file.path)
+            .grayscale()
+            .normalize()
+            .sharpen()
+            .png()
+            .toFile(processedImage);
 
-        const result = await Tesseract.recognize(processedImage, "eng+ind", {
-          logger: (m) => {
-            if (m.status)
-              console.log(
-                `${m.status} ${Math.round((m.progress || 0) * 100)}%`,
-              );
-          },
-        });
+          const tesseractCacheDir = "/tmp/noteflow-tesseract";
 
-        plainText = result.data.text || "";
+          fs.mkdirSync(tesseractCacheDir, { recursive: true });
 
-        fs.unlinkSync(processedImage);
+          const result = await Tesseract.recognize(processedImage, "eng+ind", {
+            cachePath: tesseractCacheDir,
+            logger: (m) => {
+              if (m.status) {
+                console.log(
+                  `${m.status} ${Math.round((m.progress || 0) * 100)}%`,
+                );
+              }
+            },
+          });
+
+          plainText = result.data.text || "";
+        } finally {
+          if (fs.existsSync(processedImage)) {
+            fs.unlinkSync(processedImage);
+          }
+        }
 
         break;
       }

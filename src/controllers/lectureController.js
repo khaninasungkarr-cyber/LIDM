@@ -1,24 +1,22 @@
 const supabase = require("../config/supabase");
 
-// bikin note
 exports.createNote = async (req, res) => {
   try {
-    console.log("BODY:", req.body);
-    // ambil title dan userId dari request body
-    const { title, plainText, userId } = req.body;
+    const { title, plainText } = req.body;
 
     if (!title) {
-      return res.status(400).json({ message: "Judul materi harus diisi!" });
+      return res.status(400).json({
+        message: "Judul materi harus diisi!",
+      });
     }
 
-    // insert supabase
-    const { data, error } = await supabase
+    const { data, error } = await req.supabase
       .from("Workspace")
       .insert([
         {
           Title: title,
           plain_text: plainText,
-          "User Id": userId || "00000000-0000-0000-0000-000000000000",
+          "User Id": req.user.id,
         },
       ])
       .select()
@@ -26,14 +24,17 @@ exports.createNote = async (req, res) => {
 
     if (error) throw error;
 
-    res.status(201).json({
+    return res.status(201).json({
       message: "Materi (Note) berhasil dibuat!",
-      data: data,
+      data,
     });
   } catch (error) {
-    res
-      .status(500)
-      .json({ message: "Gagal membuat materi.", error: error.message });
+    console.error("Create note error:", error);
+
+    return res.status(500).json({
+      message: "Gagal membuat materi.",
+      error: error.message,
+    });
   }
 };
 

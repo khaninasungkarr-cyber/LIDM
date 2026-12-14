@@ -7,13 +7,15 @@ const path = require("path");
 const authenticateUser = require("../middleware/authenticateUser");
 const workspaceController = require("../controllers/workspaceController");
 
+const { uploadDir } = require("../config/uploadStorage");
+
 const {
   generateMindMapFromText,
   getMindMap,
 } = require("../controllers/workspaceController");
 
 const storage = multer.diskStorage({
-  destination: "src/uploads",
+  destination: uploadDir,
 
   filename: (req, file, cb) => {
     cb(null, Date.now() + path.extname(file.originalname));

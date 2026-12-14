@@ -3,7 +3,6 @@ const express = require("express");
 const app = express();
 const cors = require("cors");
 const PORT = process.env.PORT || 3000;
-const supabase = require("./src/config/supabase");
 
 const authenticateUser = require("./src/middleware/authenticateUser");
 
@@ -63,7 +62,12 @@ app.get("/", (req, res) => {
   res.send("Backend NoteFlow Server Aktif!");
 });
 
-// server
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-});
+// Export Express app untuk Vercel
+module.exports = app;
+
+// Tetap bisa dijalankan secara lokal
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`🚀 Server running on port ${PORT}`);
+  });
+}

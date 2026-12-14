@@ -1,50 +1,56 @@
-const supabase = require("../config/supabase");
-
-// ===============================
-// GET ALL STUDY HISTORY
-// ===============================
 exports.getHistory = async (req, res) => {
   try {
-    const user_id = req.user.id;
+    const userId = req.user.id;
 
-    const { data, error } = await supabase
+    const { data, error } = await req.supabase
       .from("study_history")
       .select("*")
-      .eq("user_id", user_id)
-      .order("completed_at", {
-        ascending: false,
-      });
+      .eq("user_id", userId)
+      .order("completed_at", { ascending: false });
 
     if (error) throw error;
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data,
     });
   } catch (err) {
     console.error("Get History Error:", err.message);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: err.message,
     });
   }
 };
 
-// ===============================
-// CREATE STUDY HISTORY
-// ===============================
 exports.createHistory = async (req, res) => {
   try {
-    const user_id = req.user.id;
-
+    const userId = req.user.id;
     const { workspace_id, title, score, total_question, percentage } = req.body;
 
-    const { data, error } = await supabase
+    if (
+      !title ||
+      !Number.isInteger(score) ||
+      !Number.isInteger(total_question) ||
+      !Number.isInteger(percentage) ||
+      total_question <= 0 ||
+      score < 0 ||
+      score > total_question ||
+      percentage < 0 ||
+      percentage > 100
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Data riwayat belajar tidak valid.",
+      });
+    }
+
+    const { data, error } = await req.supabase
       .from("study_history")
       .insert([
         {
-          user_id,
+          user_id: userId,
           workspace_id,
           title,
           score,
@@ -56,14 +62,14 @@ exports.createHistory = async (req, res) => {
 
     if (error) throw error;
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       data,
     });
   } catch (err) {
     console.error("Create History Error:", err.message);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: err.message,
     });

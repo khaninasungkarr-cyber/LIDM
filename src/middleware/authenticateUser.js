@@ -1,6 +1,7 @@
-const jwt = require("jsonwebtoken");
+const supabase = require("../config/supabase");
+const createUserSupabaseClient = require("../config/supabaseUser");
 
-const authenticateUser = (req, res, next) => {
+const authenticateUser = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
 
@@ -18,26 +19,38 @@ const authenticateUser = (req, res, next) => {
       });
     }
 
-    const token = authHeader.split(" ")[1];
+    const token = authHeader.slice(7).trim();
 
-    const decoded = jwt.decode(token);
-
-    if (!decoded) {
+    if (!token) {
       return res.status(401).json({
         success: false,
-        message: "Invalid token.",
+        message: "Access token is missing.",
+      });
+    }
+
+    const {
+      data: { user },
+      error,
+    } = await supabase.auth.getUser(token);
+
+    if (error || !user) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid or expired access token.",
       });
     }
 
     req.user = {
-      id: decoded.sub,
-      email: decoded.email,
-      role: decoded.role,
+      id: user.id,
+      email: user.email,
+      role: user.role || user.app_metadata?.role || "authenticated",
     };
+
+    req.supabase = createUserSupabaseClient(token);
 
     next();
   } catch (err) {
-    console.error(err);
+    console.error("Authentication middleware error:", err.message);
 
     return res.status(401).json({
       success: false,

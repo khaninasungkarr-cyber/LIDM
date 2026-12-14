@@ -1,5 +1,4 @@
 const { GoogleGenerativeAI } = require("@google/generative-ai");
-const supabase = require("../config/supabase");
 
 // fungsi autentikasi menggunakan Service Account
 async function getAIModel() {
@@ -76,7 +75,7 @@ exports.getMindMap = async (req, res) => {
   try {
     const { workspaceId } = req.params;
 
-    const { data, error } = await supabase
+    const { data, error } = await req.supabase
       .from("mindmaps")
       .select("*")
       .eq("material_id", workspaceId)
@@ -106,7 +105,7 @@ exports.generateMindMapFromText = async (req, res) => {
       });
     }
 
-    const { data: workspace, error: workspaceError } = await supabase
+    const { data: workspace, error: workspaceError } = await req.supabase
       .from("Workspace")
       .select("Title, plain_text")
       .eq("id", workspaceId)
@@ -173,7 +172,7 @@ Format:
     }
 
     // Simpan ke Supabase
-    const { data, error } = await supabase
+    const { data, error } = await req.supabase
       .from("mindmaps")
       .insert([
         {
@@ -207,7 +206,7 @@ exports.generateQuizFromText = async (req, res) => {
       });
     }
 
-    const { data: workspace, error: workspaceError } = await supabase
+    const { data: workspace, error: workspaceError } = await req.supabase
       .from("Workspace")
       .select("Title, plain_text")
       .eq("id", workspaceId)
@@ -274,7 +273,7 @@ ATURAN:
       throw new Error("AI menghasilkan JSON quiz yang tidak valid.");
     }
 
-    const { data: existingQuiz, error: existingError } = await supabase
+    const { data: existingQuiz, error: existingError } = await req.supabase
       .from("quisis")
       .select("id")
       .eq("workspace_id", workspaceId)
@@ -286,7 +285,7 @@ ATURAN:
     let error;
 
     if (existingQuiz) {
-      ({ data, error } = await supabase
+      ({ data, error } = await req.supabase
         .from("quisis")
         .update({
           title: workspace.Title,
@@ -296,7 +295,7 @@ ATURAN:
         .select()
         .single());
     } else {
-      ({ data, error } = await supabase
+      ({ data, error } = await req.supabase
         .from("quisis")
         .insert([
           {
@@ -328,7 +327,7 @@ exports.getQuizByWorkspace = async (req, res) => {
   try {
     const { workspaceId } = req.params;
 
-    const { data, error } = await supabase
+    const { data, error } = await req.supabase
       .from("quisis")
       .select("*")
       .eq("workspace_id", workspaceId)
@@ -356,7 +355,7 @@ exports.getQuizByWorkspace = async (req, res) => {
 exports.updateMindMapManual = async (req, res) => {
   try {
     const { mindMapId, updatedGraphData } = req.body;
-    const { data, error } = await supabase
+    const { data, error } = await req.supabase
       .from("mindmaps")
       .update({ content: updatedGraphData })
       .eq("id", mindMapId)
@@ -374,9 +373,15 @@ exports.submitQuiz = async (req, res) => {
     const userId = req.user.id;
     const { quizId, answers } = req.body;
 
-    const { data: quizData, error: quizError } = await supabase
+    if (!quizId || !Array.isArray(answers)) {
+      return res.status(400).json({
+        message: "Quiz ID dan jawaban wajib dikirim.",
+      });
+    }
+
+    const { data: quizData, error: quizError } = await req.supabase
       .from("quisis")
-      .select("questions, materials")
+      .select("questions, workspace_id")
       .eq("id", quizId)
       .single();
 
@@ -386,30 +391,46 @@ exports.submitQuiz = async (req, res) => {
       });
     }
 
+    const questions = quizData.questions;
+
+    if (!Array.isArray(questions) || questions.length === 0) {
+      return res.status(400).json({
+        message: "Kuis belum memiliki soal.",
+      });
+    }
+
     let score = 0;
 
-    quizData.questions.forEach((q, index) => {
-      const userAnswer = answers.find((a) => a.questionIndex === index);
+    questions.forEach((question, index) => {
+      const userAnswer = answers.find(
+        (answer) => answer.questionIndex === index,
+      );
 
-      if (userAnswer && userAnswer.selectedOption === q.correctAnswer) {
-        score += 100 / quizData.questions.length;
+      if (userAnswer && userAnswer.selectedOption === question.correctAnswer) {
+        score += 100 / questions.length;
       }
     });
 
-    await supabase.from("quiz_results").insert([
-      {
-        user_id: userId,
-        material_id: quizData.materials,
-        score: Math.round(score),
-      },
-    ]);
+    const { error: resultError } = await req.supabase
+      .from("quiz_results")
+      .insert([
+        {
+          user_id: userId,
+          material_id: quizData.workspace_id,
+          score: Math.round(score),
+        },
+      ]);
 
-    res.status(200).json({
+    if (resultError) throw resultError;
+
+    return res.status(200).json({
       message: "Kuis selesai!",
       score: Math.round(score),
     });
   } catch (error) {
-    res.status(500).json({
+    console.error("Submit quiz error:", error);
+
+    return res.status(500).json({
       message: "Gagal submit kuis.",
       error: error.message,
     });
