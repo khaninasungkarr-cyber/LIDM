@@ -180,27 +180,9 @@ exports.createBattle = async (req, res) => {
 
 exports.getPendingBattles = async (req, res) => {
   try {
-    const guestId = req.user.id;
-
-    const { data, error } = await req.supabase
-      .from("battle_sessions")
-      .select(
-        `
-        *,
-        quisis (
-          id,
-          title
-        ),
-        host:profiles!battle_sessions_host_id_fkey (
-          id,
-          full_name,
-          username
-        )
-      `,
-      )
-      .eq("guest_id", guestId)
-      .eq("status", "waiting")
-      .order("created_at", { ascending: false });
+    const { data, error } = await req.supabase.rpc(
+      "get_pending_battle_sessions",
+    );
 
     if (error) throw error;
 
@@ -210,6 +192,7 @@ exports.getPendingBattles = async (req, res) => {
     });
   } catch (err) {
     console.error("GET PENDING BATTLES ERROR:", err);
+
     return res.status(500).json({
       success: false,
       message: "Gagal mengambil undangan battle",
@@ -220,7 +203,6 @@ exports.getPendingBattles = async (req, res) => {
 exports.acceptBattle = async (req, res) => {
   try {
     const { sessionId } = req.params;
-    const guestId = req.user.id;
 
     if (!isUuid(sessionId)) {
       return res.status(400).json({
@@ -229,25 +211,16 @@ exports.acceptBattle = async (req, res) => {
       });
     }
 
-    const { data, error } = await req.supabase
-      .from("battle_sessions")
-      .update({
-        status: "playing",
-        started_at: new Date().toISOString(),
-      })
-      .eq("id", sessionId)
-      .eq("guest_id", guestId)
-      .eq("status", "waiting")
-      .select()
-      .maybeSingle();
+    const { data, error } = await req.supabase.rpc("accept_battle_session", {
+      p_session_id: sessionId,
+    });
 
-    if (error) throw error;
+    if (error) {
+      console.error("ACCEPT BATTLE RPC ERROR:", error);
 
-    if (!data) {
       return res.status(404).json({
         success: false,
-        message:
-          "Undangan tidak ditemukan, bukan milikmu, atau sudah diproses.",
+        message: "Undangan tidak ditemukan atau sudah diproses.",
       });
     }
 
@@ -257,9 +230,10 @@ exports.acceptBattle = async (req, res) => {
     });
   } catch (err) {
     console.error("ACCEPT BATTLE ERROR:", err);
+
     return res.status(500).json({
       success: false,
-      message: getErrorMessage(err),
+      message: "Gagal menerima undangan battle.",
     });
   }
 };
@@ -267,7 +241,6 @@ exports.acceptBattle = async (req, res) => {
 exports.getBattleSession = async (req, res) => {
   try {
     const { sessionId } = req.params;
-    const userId = req.user.id;
 
     if (!isUuid(sessionId)) {
       return res.status(400).json({
@@ -276,63 +249,27 @@ exports.getBattleSession = async (req, res) => {
       });
     }
 
-    const { data, error } = await req.supabase
-      .from("battle_sessions")
-      .select(
-        `
-        *,
-        quisis:battle_sessions_quiz_id_fkey (
-          id,
-          title,
-          questions
-        )
-      `,
-      )
-      .eq("id", sessionId)
-      .maybeSingle();
+    const { data, error } = await req.supabase.rpc("get_battle_session", {
+      p_session_id: sessionId,
+    });
 
-    if (error) throw error;
+    if (error) {
+      console.error("GET BATTLE RPC ERROR:", error);
 
-    if (!data) {
       return res.status(404).json({
         success: false,
-        message: "Battle tidak ditemukan.",
+        message: "Battle tidak ditemukan atau akses ditolak.",
       });
     }
-
-    if (data.host_id !== userId && data.guest_id !== userId) {
-      return res.status(403).json({
-        success: false,
-        message: "Kamu bukan peserta battle ini.",
-      });
-    }
-
-    const { quisis, ...safeSession } = data;
-    const quiz = quisis;
-
-    if (!quiz) {
-      return res.status(404).json({
-        success: false,
-        message: "Quiz untuk battle ini tidak ditemukan.",
-      });
-    }
-
-    // Jangan pernah kirim correctAnswer kepada pemain.
-    const safeQuestions = (quiz.questions || []).map(
-      ({ correctAnswer, ...question }) => question,
-    );
 
     return res.status(200).json({
       success: true,
-      session: safeSession,
-      quiz: {
-        id: quiz.id,
-        title: quiz.title,
-        questions: safeQuestions,
-      },
+      session: data.session,
+      quiz: data.quiz,
     });
   } catch (err) {
     console.error("GET BATTLE SESSION ERROR:", err);
+
     return res.status(500).json({
       success: false,
       message: "Gagal mengambil battle session",
@@ -360,169 +297,30 @@ exports.submitBattle = async (req, res) => {
       });
     }
 
-    const { data: session, error: sessionError } = await req.supabase
-      .from("battle_sessions")
-      .select("*")
-      .eq("id", sessionId)
-      .maybeSingle();
+    const { data, error } = await req.supabase.rpc("submit_battle_session", {
+      p_session_id: sessionId,
+      p_answers: answers,
+    });
 
-    if (sessionError) throw sessionError;
+    if (error) {
+      console.error("SUBMIT BATTLE RPC ERROR:", error);
 
-    if (!session) {
-      return res.status(404).json({
-        success: false,
-        message: "Battle tidak ditemukan.",
-      });
-    }
-
-    const isHost = session.host_id === userId;
-    const isGuest = session.guest_id === userId;
-
-    if (!isHost && !isGuest) {
-      return res.status(403).json({
-        success: false,
-        message: "Kamu bukan peserta battle ini.",
-      });
-    }
-
-    if (session.status !== "playing") {
       return res.status(400).json({
         success: false,
-        message: "Battle tidak sedang berlangsung.",
+        message: "Jawaban gagal dikirim. Silakan coba lagi.",
       });
     }
 
-    const submittedField = isHost ? "host_submitted" : "guest_submitted";
-
-    if (session[submittedField] === true) {
-      return res.status(409).json({
-        success: false,
-        message: "Kamu sudah mengirim jawaban.",
-      });
-    }
-
-    const { data: quiz, error: quizError } = await req.supabase
-      .from("quisis")
-      .select("questions")
-      .eq("id", session.quiz_id)
-      .single();
-
-    if (quizError) throw quizError;
-
-    const questions = quiz.questions;
-
-    if (!Array.isArray(questions) || questions.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Quiz tidak memiliki pertanyaan.",
-      });
-    }
-
-    const validQuestionIds = new Set(
-      questions.map((question) => String(question.id)),
-    );
-
-    const invalidAnswer = Object.entries(answers).some(
-      ([questionId, answer]) =>
-        !validQuestionIds.has(questionId) ||
-        !["A", "B", "C", "D"].includes(answer),
-    );
-
-    if (invalidAnswer) {
-      return res.status(400).json({
-        success: false,
-        message: "Terdapat jawaban atau ID pertanyaan yang tidak valid.",
-      });
-    }
-
-    let score = 0;
-
-    for (const question of questions) {
-      if (answers[String(question.id)] === question.correctAnswer) {
-        score++;
-      }
-    }
-
-    const updateData = isHost
-      ? { host_score: score, host_submitted: true }
-      : { guest_score: score, guest_submitted: true };
-
-    // NULL dan false sama-sama dianggap belum submit.
-    const { data: updated, error: updateError } = await req.supabase
-      .from("battle_sessions")
-      .update(updateData)
-      .eq("id", sessionId)
-      .eq("status", "playing")
-      .or(`${submittedField}.is.null,${submittedField}.eq.false`)
-      .select()
-      .maybeSingle();
-
-    if (updateError) throw updateError;
-
-    if (!updated) {
-      return res.status(409).json({
-        success: false,
-        message: "Jawaban sudah dikirim atau battle sudah berubah.",
-      });
-    }
-
-    // Ambil kondisi terbaru setelah penyimpanan skor.
-    const { data: latest, error: latestError } = await req.supabase
-      .from("battle_sessions")
-      .select("*")
-      .eq("id", sessionId)
-      .single();
-
-    if (latestError) throw latestError;
-
-    let finalSession = latest;
-
-    if (latest.host_submitted && latest.guest_submitted) {
-      let winnerId = null;
-
-      if (latest.host_score > latest.guest_score) {
-        winnerId = latest.host_id;
-      } else if (latest.guest_score > latest.host_score) {
-        winnerId = latest.guest_id;
-      }
-
-      const { data: finished, error: finishError } = await req.supabase
-        .from("battle_sessions")
-        .update({
-          status: "finished",
-          winner_id: winnerId,
-          finished_at: new Date().toISOString(),
-        })
-        .eq("id", sessionId)
-        .eq("status", "playing")
-        .eq("host_submitted", true)
-        .eq("guest_submitted", true)
-        .select()
-        .maybeSingle();
-
-      if (finishError) throw finishError;
-
-      if (finished) {
-        finalSession = finished;
-      } else {
-        const { data: refreshed, error: refreshError } = await req.supabase
-          .from("battle_sessions")
-          .select("*")
-          .eq("id", sessionId)
-          .single();
-
-        if (refreshError) throw refreshError;
-        finalSession = refreshed;
-      }
-    }
+    const score = data.host_id === userId ? data.host_score : data.guest_score;
 
     return res.status(200).json({
       success: true,
       score,
-      session: finalSession,
+      session: data,
     });
   } catch (err) {
     console.error("SUBMIT BATTLE ERROR:", err);
+
     return res.status(500).json({
       success: false,
       message: "Gagal mengirim jawaban battle.",
